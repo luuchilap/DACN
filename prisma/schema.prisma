@@ -1,0 +1,334 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User Management
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  firstName    String   @map("first_name")
+  lastName     String   @map("last_name")
+  role         UserRole @default(STUDENT)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  profile         UserProfile?
+  testAttempts    TestAttempt[]
+  savedVocabulary SavedVocabulary[]
+  savedGrammar    SavedGrammar[]
+  courseAccess    UserCourseAccess[]
+  createdTests    Test[] @relation("TestCreator")
+  createdCourses  Course[] @relation("CourseCreator")
+  chatbotConversations ChatbotConversation[]
+  chatbotQueries  ChatbotQuery[]
+
+  @@map("users")
+}
+
+model UserProfile {
+  id                  String  @id @default(cuid())
+  userId              String  @unique @map("user_id")
+  targetBandScore     Float?  @map("target_band_score")
+  currentLevel        String? @map("current_level")
+  studyGoals          String? @map("study_goals")
+  preferredStudyTime  String? @map("preferred_study_time")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+// Test System
+model Test {
+  id              String     @id @default(cuid())
+  title           String
+  skillType       SkillType  @map("skill_type")
+  difficultyLevel Difficulty @map("difficulty_level")
+  duration        Int?       // in minutes
+  instructions    String?
+  isPublished     Boolean    @default(false) @map("is_published")
+  createdBy       String     @map("created_by")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  // Relations
+  creator      User          @relation("TestCreator", fields: [createdBy], references: [id])
+  sections     TestSection[]
+  testAttempts TestAttempt[]
+
+  @@map("tests")
+}
+
+model TestSection {
+  id             String @id @default(cuid())
+  testId         String @map("test_id")
+  sectionNumber  Int    @map("section_number")
+  title          String
+  instructions   String?
+  content        String? // text content or file path for audio/images
+  contentType    String? @map("content_type") // text, audio, image
+  filePath       String? @map("file_path")
+
+  // Relations
+  test      Test       @relation(fields: [testId], references: [id], onDelete: Cascade)
+  questions Question[]
+
+  @@map("test_sections")
+}
+
+model Question {
+  id             String       @id @default(cuid())
+  sectionId      String       @map("section_id")
+  questionNumber Int          @map("question_number")
+  questionType   QuestionType @map("question_type")
+  questionText   String       @map("question_text")
+  options        Json?        // For MCQ options
+  correctAnswers Json         @map("correct_answers") // Array of correct answers
+  points         Int          @default(1)
+  explanation    String?
+
+  // Relations
+  section     TestSection  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  userAnswers UserAnswer[]
+
+  @@map("questions")
+}
+
+// Test Attempts and Responses
+model TestAttempt {
+  id           String    @id @default(cuid())
+  userId       String    @map("user_id")
+  testId       String    @map("test_id")
+  startedAt    DateTime  @map("started_at")
+  completedAt  DateTime? @map("completed_at")
+  overallScore Float?    @map("overall_score")
+  bandScore    Float?    @map("band_score")
+  status       AttemptStatus @default(IN_PROGRESS)
+
+  // Relations
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  test        Test         @relation(fields: [testId], references: [id], onDelete: Cascade)
+  userAnswers UserAnswer[]
+
+  @@map("test_attempts")
+}
+
+model UserAnswer {
+  id           String  @id @default(cuid())
+  attemptId    String  @map("attempt_id")
+  questionId   String  @map("question_id")
+  userAnswer   Json    @map("user_answer") // Can store text or complex answers
+  isCorrect    Boolean @default(false) @map("is_correct")
+  pointsEarned Int     @default(0) @map("points_earned")
+  aiScore      Json?   @map("ai_score") // For Writing/Speaking AI scores
+  aiFeedback   String? @map("ai_feedback")
+
+  // Relations
+  attempt  TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@map("user_answers")
+}
+
+// Personal Knowledge Bank
+model SavedVocabulary {
+  id              String         @id @default(cuid())
+  userId          String         @map("user_id")
+  word            String
+  definition      String
+  exampleSentence String?        @map("example_sentence")
+  sourceTestId    String?        @map("source_test_id")
+  category        String?
+  learningStatus  LearningStatus @default(NEW) @map("learning_status")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("saved_vocabulary")
+}
+
+model SavedGrammar {
+  id              String         @id @default(cuid())
+  userId          String         @map("user_id")
+  grammarPoint    String         @map("grammar_point")
+  explanation     String
+  example         String?
+  sourceTestId    String?        @map("source_test_id")
+  category        String?
+  learningStatus  LearningStatus @default(NEW) @map("learning_status")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("saved_grammar")
+}
+
+// Course Marketplace
+model Course {
+  id              String     @id @default(cuid())
+  title           String
+  description     String
+  instructorName  String?    @map("instructor_name")
+  price           Float
+  skillFocus      SkillType? @map("skill_focus")
+  difficultyLevel Difficulty @map("difficulty_level")
+  isPublished     Boolean    @default(false) @map("is_published")
+  createdBy       String     @map("created_by")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  // Relations
+  creator      User               @relation("CourseCreator", fields: [createdBy], references: [id])
+  courseAccess UserCourseAccess[]
+
+  @@map("courses")
+}
+
+model UserCourseAccess {
+  id                String    @id @default(cuid())
+  userId            String    @map("user_id")
+  courseId          String    @map("course_id")
+  hasAccess         Boolean   @default(false) @map("has_access")
+  grantedBy         String?   @map("granted_by") // Admin who granted access
+  grantedDate       DateTime? @map("granted_date")
+  mockPurchasePrice Float?    @map("mock_purchase_price")
+  notes             String?
+
+  // Relations
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@map("user_course_access")
+}
+
+// Chatbot System
+model ChatbotConversation {
+  id          String   @id @default(cuid())
+  adminId     String   @map("admin_id")
+  title       String?  // Auto-generated conversation title
+  startedAt   DateTime @default(now()) @map("started_at")
+  lastActive  DateTime @updatedAt @map("last_active")
+  status      ConversationStatus @default(ACTIVE)
+  metadata    Json?    // Additional conversation context
+  
+  // Relations
+  admin       User @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  messages    ChatbotMessage[]
+  
+  @@map("chatbot_conversations")
+}
+
+model ChatbotMessage {
+  id             String   @id @default(cuid())
+  conversationId String   @map("conversation_id")
+  messageType    MessageType // USER or ASSISTANT
+  content        String
+  metadata       Json?    // Query details, execution time, etc.
+  timestamp      DateTime @default(now())
+  tokensUsed     Int?     @map("tokens_used")
+  executionTime  Int?     @map("execution_time") // in milliseconds
+  
+  // Relations
+  conversation ChatbotConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  
+  @@map("chatbot_messages")
+}
+
+model ChatbotQuery {
+  id             String   @id @default(cuid())
+  adminId        String   @map("admin_id")
+  query          String   // Original natural language query
+  parsedQuery    Json     @map("parsed_query") // Structured query representation
+  sqlQuery       String?  @map("sql_query") // Generated SQL (if applicable)
+  results        Json?    // Query results
+  executionTime  Int      @map("execution_time") // in milliseconds
+  status         QueryStatus @default(SUCCESS)
+  errorMessage   String?  @map("error_message")
+  timestamp      DateTime @default(now())
+  
+  // Relations
+  admin User @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  
+  @@map("chatbot_queries")
+}
+
+// Enums
+enum UserRole {
+  STUDENT
+  ADMIN
+}
+
+enum SkillType {
+  READING
+  LISTENING
+  WRITING
+  SPEAKING
+}
+
+enum Difficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum QuestionType {
+  MCQ
+  TRUE_FALSE_NG
+  MATCHING
+  SENTENCE_COMPLETION
+  SUMMARY_COMPLETION
+  DIAGRAM_COMPLETION
+  MAP_LABELING
+  FORM_COMPLETION
+  SHORT_ANSWER
+  ESSAY
+  SPEAKING_PART_1
+  SPEAKING_PART_2
+  SPEAKING_PART_3
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+}
+
+enum LearningStatus {
+  NEW
+  LEARNING
+  NEED_REVIEW
+  MASTERED
+}
+
+enum ConversationStatus {
+  ACTIVE
+  ARCHIVED
+  DELETED
+}
+
+enum MessageType {
+  USER
+  ASSISTANT
+}
+
+enum QueryStatus {
+  SUCCESS
+  ERROR
+  TIMEOUT
+  CANCELLED
+}
